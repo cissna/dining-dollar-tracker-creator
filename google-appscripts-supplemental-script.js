@@ -1,9 +1,9 @@
 // --- CONFIGURATION ---
 const SHEET_NAME = "Dashboard";
 const LOG_START_ROW = 5; // The row immediately below your headers
-// CHANGE THIS DATE to the Monday your semester/meal plan started
+// CHANGE THIS DATE to the Sunday your meal plan started (or whenever you are starting from)
 // Format: YYYY-MM-DD
-const SEMESTER_START_DATE = new Date("2024-01-22"); 
+const SEMESTER_START_DATE = new Date("2026-02-08"); 
 
 function addDailyRows() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
