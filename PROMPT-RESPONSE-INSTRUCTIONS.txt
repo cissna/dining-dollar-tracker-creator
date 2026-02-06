@@ -1,0 +1,290 @@
+Below is the full output, including the contents of the files `generate_excel.py` and `google-appscripts-supplemental-script.js` (i.e. redundant info).
+The instructions interspersed but mostly below both files are the useful part.
+
+"""
+Here is the complete solution.
+
+This approach uses **Python** to generate the perfect structural foundation (formatting, formulas, frozen panes) and **Apps Script** to handle the daily automation so you never have to think about it.
+
+### Part 1: Python Script to Generate the Excel File
+
+Run this script. It creates `budget_tracker.xlsx`.
+It sets up two tabs:
+
+1. **Dashboard:** The clean interface you see on your phone.
+2. **Calculations:** The hidden engine that tracks your weekly budgets and the "3 weeks off" logic.
+
+```python
+import pandas as pd
+import xlsxwriter
+from datetime import datetime, timedelta
+
+# --- CONFIGURATION ---
+FILENAME = 'budget_tracker.xlsx'
+TOTAL_STARTING_CASH = 459
+TOTAL_WEEKS = 12
+DEFAULT_FOOD_BUDGET = 31
+DEFAULT_MISC_BUDGET = 15
+
+# Define which weeks have $0 food budget (User said 3 specific weeks)
+# Change these numbers to whichever weeks you want to be $0
+ZERO_FOOD_WEEKS = [10, 11, 12] 
+
+# --- CREATE DATAFRAME FOR CALCULATIONS TAB ---
+# This table handles the weekly logic
+weeks_data = []
+for i in range(1, TOTAL_WEEKS + 1):
+    food_b = 0 if i in ZERO_FOOD_WEEKS else DEFAULT_FOOD_BUDGET
+    weeks_data.append({
+        "Week": i,
+        "Food Budget": food_b,
+        "Misc Budget": DEFAULT_MISC_BUDGET,
+        # Placeholders for formulas
+        "Food Spent": 0,
+        "Misc Spent": 0,
+        "Food Left": 0,
+        "Misc Left": 0,
+        "Net Over/Under": 0,
+        "Cumulative Net": 0
+    })
+
+df_calc = pd.DataFrame(weeks_data)
+
+# --- WRITING TO EXCEL ---
+writer = pd.ExcelWriter(FILENAME, engine='xlsxwriter')
+workbook = writer.book
+
+# Format objects
+bold_fmt = workbook.add_format({'bold': True, 'align': 'center', 'valign': 'vcenter'})
+header_fmt = workbook.add_format({'bold': True, 'align': 'center', 'bg_color': '#D9EAD3', 'border': 1})
+money_fmt = workbook.add_format({'num_format': '$#,##0.00', 'align': 'center'})
+date_fmt = workbook.add_format({'num_format': 'mm/dd', 'align': 'center'})
+general_fmt = workbook.add_format({'align': 'center'})
+
+# ---------------------------------------------------------
+# SHEET 1: DASHBOARD (Main Interaction Layer)
+# ---------------------------------------------------------
+ws_main = workbook.add_worksheet('Dashboard')
+
+# 1. Top Stats Row (The "Pinned" Dashboard)
+ws_main.write('A1', 'Food Left (This Wk)', bold_fmt)
+ws_main.write('B1', 'Misc Left (This Wk)', bold_fmt)
+ws_main.write('C1', 'Past Net (+/-)', bold_fmt)
+ws_main.write('D1', 'Total Cash Left', bold_fmt)
+
+# 2. The Stat Formulas (Row 2)
+# We assume current week # is typed in Cell E1 (or calculated)
+# For now, we will put a default "1" in E1 (hidden helper)
+ws_main.write('E1', 1) 
+ws_main.write_comment('E1', 'Current Week Number')
+
+# Lookup formulas based on E1
+ws_main.write_formula('A2', '=INDEX(Calculations!F:F, MATCH(E1, Calculations!A:A, 0))', money_fmt) # Food Left
+ws_main.write_formula('B2', '=INDEX(Calculations!G:G, MATCH(E1, Calculations!A:A, 0))', money_fmt) # Misc Left
+ws_main.write_formula('C2', '=INDEX(Calculations!I:I, MATCH(E1, Calculations!A:A, 0))', money_fmt) # Cumulative Net
+# Total Cash Left: 459 - Sum of all spending columns
+ws_main.write_formula('D2', f'={TOTAL_STARTING_CASH}-SUM(C5:C1000)-SUM(D5:D1000)', money_fmt)
+
+# 3. Log Headers (Row 4 - Row 3 is a spacer)
+headers = ['Date', 'Week #', 'Food Spent', 'Misc Spent']
+for col_num, header in enumerate(headers):
+    ws_main.write(3, col_num, header, header_fmt)
+
+# 4. Freeze Panes (Freeze top 4 rows so dashboard sticks)
+ws_main.freeze_panes(4, 0)
+
+# Set Column Widths for readability
+ws_main.set_column('A:D', 18)
+
+# ---------------------------------------------------------
+# SHEET 2: CALCULATIONS (The Engine)
+# ---------------------------------------------------------
+df_calc.to_excel(writer, sheet_name='Calculations', startrow=0, index=False)
+ws_calc = writer.sheets['Calculations']
+
+# Overwrite the data columns with Formulas
+# We assume the Log data is in Dashboard!C:C and D:D
+# Row 2 in Excel corresponds to index 2 in 1-based logic (Data starts at row 2)
+
+for row in range(2, TOTAL_WEEKS + 2):
+    # A=Week, B=FoodBud, C=MiscBud
+    # D=FoodSpent, E=MiscSpent, F=FoodLeft, G=MiscLeft, H=Net, I=Cumul
+    
+    week_num_cell = f'A{row}'
+    
+    # Food Spent Formula: SUMIFS(Dashboard!FoodCol, Dashboard!WeekCol, ThisWeekRow)
+    ws_calc.write_formula(f'D{row}', f'=SUMIFS(Dashboard!C:C, Dashboard!B:B, {week_num_cell})', money_fmt)
+    
+    # Misc Spent Formula
+    ws_calc.write_formula(f'E{row}', f'=SUMIFS(Dashboard!D:D, Dashboard!B:B, {week_num_cell})', money_fmt)
+    
+    # Food Left (Budget - Spent)
+    ws_calc.write_formula(f'F{row}', f'=B{row}-D{row}', money_fmt)
+    
+    # Misc Left
+    ws_calc.write_formula(f'G{row}', f'=C{row}-E{row}', money_fmt)
+    
+    # Net Over/Under for THIS week (Sum of Budgets - Sum of Spent)
+    ws_calc.write_formula(f'H{row}', f'=(B{row}+C{row})-(D{row}+E{row})', money_fmt)
+    
+    # Cumulative Net
+    if row == 2:
+        ws_calc.write_formula(f'I{row}', f'=H{row}', money_fmt)
+    else:
+        ws_calc.write_formula(f'I{row}', f'=I{row-1}+H{row}', money_fmt)
+
+writer.close()
+print(f"File '{FILENAME}' generated successfully.")
+
+```
+
+---
+
+### Part 2: The Google Apps Script (Automation)
+
+Once you import the Excel file to Google Sheets, use this script. It checks the last date in your log, calculates how many days are missing up to "Today," and inserts them at the **top** of the log (Row 5).
+
+1. Open your Google Sheet.
+2. Go to **Extensions > Apps Script**.
+3. Delete any code there and paste this exactly.
+4. **Edit the `START_DATE**` in the code below to the day your semester actually started (so it calculates Week # correctly).
+
+```javascript
+// --- CONFIGURATION ---
+const SHEET_NAME = "Dashboard";
+const LOG_START_ROW = 5; // The row immediately below your headers
+// CHANGE THIS DATE to the Monday your semester/meal plan started
+// Format: YYYY-MM-DD
+const SEMESTER_START_DATE = new Date("2024-01-22"); 
+
+function addDailyRows() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME);
+  
+  // 1. Get Today and strip time (set to midnight)
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // 2. Find the most recent date in the log
+  // We check column A starting at LOG_START_ROW
+  const lastRow = sheet.getLastRow();
+  let lastDateRecorded = null;
+
+  // If there is data, grab the date from the top entry (Row 5)
+  // Since we insert at top, Row 5 is always the most recent
+  if (lastRow >= LOG_START_ROW) {
+    const topDateValue = sheet.getRange(LOG_START_ROW, 1).getValue();
+    if (topDateValue instanceof Date) {
+      lastDateRecorded = new Date(topDateValue);
+      lastDateRecorded.setHours(0, 0, 0, 0);
+    }
+  }
+
+  // If sheet is empty, default "last date" to yesterday, so we insert today
+  if (!lastDateRecorded) {
+    lastDateRecorded = new Date(today);
+    lastDateRecorded.setDate(today.getDate() - 1);
+  }
+
+  // 3. Calculate days missing
+  // Difference in milliseconds
+  const diffTime = today.getTime() - lastDateRecorded.getTime(); 
+  // Difference in days
+  const daysMissing = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+
+  if (daysMissing <= 0) {
+    console.log("Up to date. No rows added.");
+    return;
+  }
+
+  // 4. Insert rows for missing days
+  // We loop from oldest missing day to today
+  // But since we are inserting at the TOP, we should insert TODAY first, 
+  // then yesterday, etc., to keep chronological order correct visually 
+  // OR insert generic rows and fill them.
+  
+  // Actually, easiest logic for "Top Insert":
+  // We want Today at Row 5. Yesterday at Row 6.
+  // So we simply insert 'daysMissing' rows at Row 5.
+  sheet.insertRows(LOG_START_ROW, daysMissing);
+
+  const newValues = [];
+  
+  // Calculate data for the new rows (going backwards from Today)
+  for (let i = 0; i < daysMissing; i++) {
+    let dateToLog = new Date(today);
+    dateToLog.setDate(today.getDate() - i);
+    
+    // Calculate Week #
+    let weekNum = getWeekNumber(dateToLog);
+    
+    // Create the row: [Date, Week #, Empty Food, Empty Misc]
+    newValues.push([dateToLog, weekNum, "", ""]);
+  }
+
+  // Write values to the new blank rows
+  sheet.getRange(LOG_START_ROW, 1, daysMissing, 4).setValues(newValues);
+  
+  // 5. Update the "Current Week" cell (E1) to match Today
+  const currentWeek = getWeekNumber(today);
+  sheet.getRange("E1").setValue(currentWeek);
+}
+
+function getWeekNumber(dateObj) {
+  const diff = dateObj.getTime() - SEMESTER_START_DATE.getTime();
+  // Milliseconds per week
+  const oneWeek = 1000 * 60 * 60 * 24 * 7;
+  const weekNum = Math.floor(diff / oneWeek) + 1;
+  // If before semester starts, return 1; if after 12, return 12 (or 13)
+  return Math.max(1, weekNum); 
+}
+
+```
+
+---
+
+### Part 3: Instructions & "Tomorrow" Setup
+
+**1. Generate and Import**
+
+1. Run the Python script.
+2. Upload `budget_tracker.xlsx` to Google Drive.
+3. Open it → File → **Save as Google Sheets**.
+
+**2. Install the Script**
+
+1. In the new Google Sheet, click **Extensions > Apps Script**.
+2. Paste the Javascript code from Part 2.
+3. **IMPORTANT:** Change `const SEMESTER_START_DATE` to the actual Monday your semester began.
+4. Click the **Save** (disk) icon.
+
+**3. Initial Test (Do this on computer)**
+
+1. In the script editor, ensure `addDailyRows` is selected in the dropdown toolbar.
+2. Click **Run**.
+3. Grant permissions (standard Google "Review Permissions" -> Select Account -> Advanced -> Go to Untitled Project (unsafe) -> Allow).
+4. Look at your Sheet. You should see today's date appear in **Row 5** with the correct Week # calculated.
+
+**4. Automate it (The "Set and Forget")**
+
+1. In the Apps Script sidebar (left), click the **Clock** icon (Triggers).
+2. Click **+ Add Trigger** (blue button bottom right).
+3. Settings:
+* Choose which function to run: `addDailyRows`
+* Select event source: **Time-driven**
+* Select type of time based trigger: **Day timer**
+* Select time of day: **Midnight to 1am** (or whenever you prefer, usually early morning is best so the row is there when you wake up).
+
+
+4. Save.
+
+**5. Mobile View (iOS)**
+
+1. Open the Sheet on your phone.
+2. You will see the **Dashboard (Rows 1-3)** pinned at the top.
+3. Row 5 will be "Today".
+4. Tap C5 or D5 to enter spending.
+5. Close the app.
+
+**Note:** If you miss 3 days of logging, next time you open the sheet (after the nightly trigger runs), you will see 4 new rows: Today, Yesterday, Day Before, etc., all ready for you to backfill or ignore.
+"""
