@@ -1,88 +1,72 @@
-// --- CONFIGURATION ---
-const SHEET_NAME = "Dashboard";
-const LOG_START_ROW = 5; // The row immediately below your headers
-// CHANGE THIS DATE to the Sunday your meal plan started (or whenever you are starting from)
-// Format: YYYY-MM-DD
-const SEMESTER_START_DATE = new Date("2026-02-08"); 
+/**
+ * CONFIGURATION
+ */
+const SHEET_NAME = "Main";
+const HEADER_ROW_INDEX = 8; // Row 8 in Excel (1-based index in Apps Script)
+// Note: In the python script, headers are at Row 8 (index 7). 
+// So in Sheets, that is Row 8. Data starts at Row 9.
+const DATA_START_ROW = 9; 
 
-function addDailyRows() {
+function addMissingDays() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME);
   
-  // 1. Get Today and strip time (set to midnight)
+  // 1. Find the most recent date logged
+  // We look at column A (index 1). We search from the top down or get the max.
+  // Since we insert at the top, the newest date should be at DATA_START_ROW.
+  
+  let lastLoggedDate;
+  const topDateValue = sheet.getRange(DATA_START_ROW, 1).getValue();
+  
+  // Handle case where sheet is empty (only headers)
+  if (!topDateValue || topDateValue === "") {
+    // If empty, set "last logged" to yesterday so we start today
+    // Or set to the Start Date defined in your Python script (Feb 7 2026)
+    lastLoggedDate = new Date("2026-02-06T00:00:00"); 
+  } else {
+    lastLoggedDate = new Date(topDateValue);
+  }
+
+  // 2. Determine dates to add (from lastLogged + 1 day UNTIL Today)
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-
-  // 2. Find the most recent date in the log
-  // We check column A starting at LOG_START_ROW
-  const lastRow = sheet.getLastRow();
-  let lastDateRecorded = null;
-
-  // If there is data, grab the date from the top entry (Row 5)
-  // Since we insert at top, Row 5 is always the most recent
-  if (lastRow >= LOG_START_ROW) {
-    const topDateValue = sheet.getRange(LOG_START_ROW, 1).getValue();
-    if (topDateValue instanceof Date) {
-      lastDateRecorded = new Date(topDateValue);
-      lastDateRecorded.setHours(0, 0, 0, 0);
-    }
-  }
-
-  // If sheet is empty, default "last date" to yesterday, so we insert today
-  if (!lastDateRecorded) {
-    lastDateRecorded = new Date(today);
-    lastDateRecorded.setDate(today.getDate() - 1);
-  }
-
-  // 3. Calculate days missing
-  // Difference in milliseconds
-  const diffTime = today.getTime() - lastDateRecorded.getTime(); 
-  // Difference in days
-  const daysMissing = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-
-  if (daysMissing <= 0) {
-    console.log("Up to date. No rows added.");
+  lastLoggedDate.setHours(0, 0, 0, 0);
+  
+  // Calculate difference in days
+  const diffTime = Math.abs(today - lastLoggedDate);
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+  
+  if (diffDays <= 0) {
+    console.log("No new days to add.");
     return;
   }
 
-  // 4. Insert rows for missing days
-  // We loop from oldest missing day to today
-  // But since we are inserting at the TOP, we should insert TODAY first, 
-  // then yesterday, etc., to keep chronological order correct visually 
-  // OR insert generic rows and fill them.
+  // 3. Loop to add missing days
+  // We want to insert them so that the NEWEST date ends up at the TOP (Row 9)
+  // So we loop chronologically, but always insert at row 9.
   
-  // Actually, easiest logic for "Top Insert":
-  // We want Today at Row 5. Yesterday at Row 6.
-  // So we simply insert 'daysMissing' rows at Row 5.
-  sheet.insertRows(LOG_START_ROW, daysMissing);
+  for (let i = 1; i <= diffDays; i++) {
+    // Calculate the date to add
+    let dateToAdd = new Date(lastLoggedDate);
+    dateToAdd.setDate(lastLoggedDate.getDate() + i);
+    
+    // Stop if we went past today (safety check)
+    if (dateToAdd > today) break;
 
-  const newValues = [];
-  
-  // Calculate data for the new rows (going backwards from Today)
-  for (let i = 0; i < daysMissing; i++) {
-    let dateToLog = new Date(today);
-    dateToLog.setDate(today.getDate() - i);
+    // Insert a new blank row at the top of the log (pushing data down)
+    sheet.insertRowBefore(DATA_START_ROW);
     
-    // Calculate Week #
-    let weekNum = getWeekNumber(dateToLog);
+    // Fill in the Date
+    sheet.getRange(DATA_START_ROW, 1).setValue(dateToAdd);
     
-    // Create the row: [Date, Week #, Empty Food, Empty Misc]
-    newValues.push([dateToLog, weekNum, "", ""]);
+    // Fill in the Week Number Formula
+    // Formula: =IFERROR(VLOOKUP(A9, Config!A:C, 3, TRUE), "-")
+    // We use R1C1 notation or A1 notation relative to the row
+    const rowNum = DATA_START_ROW;
+    sheet.getRange(rowNum, 2).setFormula(`=IFERROR(VLOOKUP(A${rowNum}, Config!A:C, 3, TRUE), "-")`);
+    
+    // Optional: Set default 0 or blank for money columns
+    // sheet.getRange(rowNum, 3).setValue(0); // Food
+    // sheet.getRange(rowNum, 4).setValue(0); // Misc
   }
-
-  // Write values to the new blank rows
-  sheet.getRange(LOG_START_ROW, 1, daysMissing, 4).setValues(newValues);
-  
-  // 5. Update the "Current Week" cell (E1) to match Today
-  const currentWeek = getWeekNumber(today);
-  sheet.getRange("E1").setValue(currentWeek);
-}
-
-function getWeekNumber(dateObj) {
-  const diff = dateObj.getTime() - SEMESTER_START_DATE.getTime();
-  // Milliseconds per week
-  const oneWeek = 1000 * 60 * 60 * 24 * 7;
-  const weekNum = Math.floor(diff / oneWeek) + 1;
-  // If before semester starts, return 1; if after 12, return 12 (or 13)
-  return Math.max(1, weekNum); 
 }
