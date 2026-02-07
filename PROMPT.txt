@@ -659,7 +659,7 @@ I will run the script, import the excel file to g sheets, and it should be good 
 You give me the app script exactly as specified above, I paste it in
 You give me the remaining instructions on how to connect it, and how to test it works on my phone (I’m willing to wait till tomorrow for this part for simplicity)
 
-One other detail i forgot to mention: weeks are Saturday, and the first sunday is february 8.
+One other detail i forgot to mention: weeks are Sunday-Saturday, and the first sunday is february 8.
 The sunday that spring break begins with is march 15, 2026. Make the start date and spring break date editable variables, as well as the total months. make sure in comments it's clear that the 12 weeks do not include spring break week, that one is skipped over entirely, making it a 13-week timespan. For the no-food-spend weeks, make it a python list so it's easily portable, the three in my case, however, are February 8th (first), march 8, march 22.
 below the user defined variables in the python file, you should add a bunch of assertions to make sure they all make sense.
 The four stats should be vertical, since on phone there's plenty of vertical space but not much horizontal (i.e. the first 8 or 9 rows should be frozen).

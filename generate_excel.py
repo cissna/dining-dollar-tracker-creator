@@ -9,13 +9,12 @@ WEEKLY_MISC_BUDGET = 15.00
 WEEKLY_FOOD_BUDGET = 31.00
 
 # Date Configuration
-# Note: User specified weeks start on Saturday.
-# First Sunday is Feb 8, 2026 -> So First Saturday (Start Date) is Feb 7, 2026.
-START_DATE_STR = "2026-02-07" 
+# Note: User specified weeks start on Sunday.
+# First Sunday is Feb 8, 2026
+START_DATE_STR = "2026-02-08"
 
 # Spring Break (Skipped Week)
 # User: "Sunday spring break begins is March 15".
-# Since weeks start Saturday, the skipped week is the one containing March 15.
 SPRING_BREAK_SUNDAY_STR = "2026-03-15"
 
 # No Food Budget Weeks
@@ -36,13 +35,12 @@ def parse_date(d_str):
     return datetime.datetime.strptime(d_str, "%Y-%m-%d").date()
 
 start_date = parse_date(START_DATE_STR)
-spring_break_sunday = parse_date(SPRING_BREAK_SUNDAY_STR)
-spring_break_week_start = spring_break_sunday - datetime.timedelta(days=1) # The Saturday before
+spring_break_week_start = parse_date(SPRING_BREAK_SUNDAY_STR)
 no_food_sundays = [parse_date(d) for d in NO_FOOD_BUDGET_SUNDAYS]
 
 # Assertions to ensure logic is sound
-assert start_date.weekday() == 5, f"Start date {start_date} must be a Saturday"
-assert spring_break_week_start.weekday() == 5, "Spring break calculation failed (must start Saturday)"
+assert start_date.weekday() == 6, f"Start date {start_date} must be a Sunday"
+assert spring_break_week_start.weekday() == 6, "Spring break calculation failed (must start Sunday)"
 for d in no_food_sundays:
     assert d.weekday() == 6, f"No-food date {d} must be a Sunday"
 
@@ -68,11 +66,7 @@ while week_counter <= TOTAL_WEEKS_DURATION:
     else:
         week_label = week_counter
         
-        # Check if this week contains a "No Food" Sunday
-        # The Sunday of a week starting Saturday is current_date + 1 day
-        this_week_sunday = current_date + datetime.timedelta(days=1)
-        
-        if this_week_sunday in no_food_sundays:
+        if current_date in no_food_sundays:
             f_budget = 0
         else:
             f_budget = WEEKLY_FOOD_BUDGET
